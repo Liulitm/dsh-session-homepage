@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session panel (dsh-session-homepage)",
+    "description": "Adds a Session panel entry to the sidebar: every session on one page, grouped as needs input, running, idle, or archived, with All, Running, and Today views whose selection is remembered."
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: session-homepage
+      name: 'dsh-session-homepage'
