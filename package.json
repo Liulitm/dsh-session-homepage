@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-homepage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Sidebar session homepage: every session on one page, grouped by run state, with the filter you picked remembered.",
   "license": "MIT",
