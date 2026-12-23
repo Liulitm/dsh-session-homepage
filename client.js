@@ -52,6 +52,8 @@ window.__ModuleLoader__.load({
 		const STORAGE_KEY = 'dsh-session-homepage:filter:v1';
 		/** Persisted "hide subagent rows" switch, independent of the view. */
 		const HIDE_SUBAGENT_KEY = 'dsh-session-homepage:hide-subagent:v1';
+		/** Persisted "show the status capsule" switch; shown unless turned off. */
+		const CAPSULE_VISIBLE_KEY = 'dsh-session-homepage:capsule-visible:v1';
 		/**
 		 * Where the status capsule sits, stored as a fraction of the free space
 		 * between the frame's edges rather than in pixels.
@@ -140,6 +142,8 @@ window.__ModuleLoader__.load({
 			badgeSubagent: '子代理',
 			hideSubagent: '不显示子代理',
 			hideSubagentHint: '隐藏由子代理产生的会话行',
+			showCapsule: '显示悬浮窗',
+			showCapsuleHint: '在窗口上显示状态悬浮胶囊',
 			openFailed: '打开会话失败',
 			unnamed: '未命名会话',
 			capsuleLabel: '工作中的会话',
@@ -187,6 +191,8 @@ window.__ModuleLoader__.load({
 			badgeSubagent: 'Subagent',
 			hideSubagent: 'Hide subagents',
 			hideSubagentHint: 'Hide rows produced by subagents',
+			showCapsule: 'Show capsule',
+			showCapsuleHint: 'Show the floating status capsule on the window',
 			openFailed: 'Could not open the session',
 			unnamed: 'Untitled session',
 			capsuleLabel: 'Sessions in progress',
@@ -250,6 +256,32 @@ window.__ModuleLoader__.load({
 		function writeHideSubagent(value) {
 			try {
 				window.localStorage.setItem(HIDE_SUBAGENT_KEY, value === true ? 'true' : 'false');
+			} catch (error) {
+				/* persistence is a convenience, never a failure */
+			}
+		}
+
+		/**
+		 * Read the persisted capsule switch. A missing or unreadable value means
+		 * visible: the capsule is part of the normal surface until turned off.
+		 * @returns whether the capsule should be shown.
+		 */
+		function readCapsuleVisible() {
+			try {
+				return window.localStorage.getItem(CAPSULE_VISIBLE_KEY) !== 'false';
+			} catch (error) {
+				/* private mode or a disabled storage backend — keep the default */
+				return true;
+			}
+		}
+
+		/**
+		 * Persist the capsule switch.
+		 * @param value - whether the capsule should be shown.
+		 */
+		function writeCapsuleVisible(value) {
+			try {
+				window.localStorage.setItem(CAPSULE_VISIBLE_KEY, value === true ? 'true' : 'false');
 			} catch (error) {
 				/* persistence is a convenience, never a failure */
 			}
@@ -397,6 +429,38 @@ window.__ModuleLoader__.load({
 			return [value, update];
 		}
 
+		/** Surfaces that re-read the capsule switch when another one flips it. */
+		const capsuleVisibleListeners = new Set();
+
+		/**
+		 * The "show capsule" switch, shared by the panel header that flips it and
+		 * the frame-wide overlay that honours it. Same storage-plus-listeners
+		 * arrangement as the subagent switch: those two live in separate slot
+		 * entries, so the notification has to travel outside React's tree.
+		 * @returns [value, setValue] where setValue takes the next boolean.
+		 */
+		function useCapsuleVisible() {
+			const [value, setValue] = useState(readCapsuleVisible);
+			useEffect(() => {
+				const listener = () => setValue(readCapsuleVisible());
+				capsuleVisibleListeners.add(listener);
+				return () => {
+					capsuleVisibleListeners.delete(listener);
+				};
+			}, []);
+			const update = (next) => {
+				writeCapsuleVisible(next);
+				for (const listener of capsuleVisibleListeners) {
+					try {
+						listener();
+					} catch (error) {
+						/* one stale surface must not take the others down */
+					}
+				}
+			};
+			return [value, update];
+		}
+
 		/** Start of the current local day in epoch milliseconds. */
 		function startOfToday() {
 			const now = new Date();
@@ -527,6 +591,12 @@ window.__ModuleLoader__.load({
 	background: var(--dsw-alias-bg-layer-1);
 	color: var(--dsw-alias-label-primary);
 	font-size: 14px;
+	/* Pinned-row overlay: a translucent gray laid over whatever the panel sits
+	   on, so it reads the same on light and dark themes, including translucent
+	   themes that let the desktop show through. Tune color and opacity here:
+	   the last number is alpha, 0 fully transparent, 1 fully opaque. */
+	--dshsh-pinned-bg: rgba(128, 128, 128, 0.08);
+	--dshsh-pinned-bg-hover: rgba(128, 128, 128, 0.16);
 }
 .dshsh-head {
 	display: flex;
@@ -539,8 +609,8 @@ window.__ModuleLoader__.load({
 .dshsh-titleRow { display: flex; align-items: baseline; gap: 12px; }
 .dshsh-title { margin: 0; font-size: 17px; font-weight: 600; }
 .dshsh-subtitle { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-/* View tabs, then the subagent switch immediately after them. No auto margin:
-   the switch is a companion to the tabs, not a far-corner control, so the
+/* View tabs, then the switches immediately after them. No auto margin: the
+   switches are companions to the tabs, not far-corner controls, so the
    divider has to sit close enough to read as separating two adjacent groups. */
 .dshsh-tabRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dshsh-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -572,7 +642,7 @@ window.__ModuleLoader__.load({
 }
 .dshsh-tabCount { font-size: 12px; opacity: 0.75; font-variant-numeric: tabular-nums; }
 
-/* Subagent switch. The frame and fill are identical to the view tabs — same
+/* Header toggle switches (hide subagents, show capsule). The frame and fill are identical to the view tabs — same
    radius, same border, same transparent background — so the row reads as one
    set of controls split by the divider. Only the slider inside changes state;
    the button itself never gains a background or loses its border. */
@@ -653,7 +723,12 @@ window.__ModuleLoader__.load({
 .dshsh-table thead th.dshsh-actionsHead { text-align: left; }
 .dshsh-table tbody tr { cursor: pointer; }
 .dshsh-table tbody tr:hover { background: var(--dsw-alias-bg-layer-2); }
-.dshsh-table tbody tr[data-archived='true'] { cursor: default; }
+/* Pinned rows get the translucent gray defined on .dshsh-root above. */
+.dshsh-table tbody tr[data-pinned='true'] { background: var(--dshsh-pinned-bg); }
+.dshsh-table tbody tr[data-pinned='true']:hover { background: var(--dshsh-pinned-bg-hover); }
+/* Archived wins over pinned: a session in the archive set never reads as active,
+   even if a stale pin survived outside DSH's own mutual-exclusion rule. */
+.dshsh-table tbody tr[data-archived='true'] { cursor: default; background: transparent; }
 .dshsh-table tbody tr[data-archived='true']:hover { background: transparent; }
 /* Archived rows read as inactive the way the workspace sidebar does it: the text
    drops to the caption label step instead of fading the whole row. Opacity dims
@@ -1144,19 +1219,19 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
-		 * The "hide subagents" switch.
+		 * A header on/off switch, used for "hide subagents" and "show capsule".
 		 *
 		 * Drawn here rather than imported: a client plugin may not require the
 		 * host's `@deepseek-ai/dsh-client-*` packages, and the Switch primitive
-		 * lives in one of them. The shape is deliberately not the tab pill — this
-		 * is a filter that applies on top of the selected view, so it should not
+		 * lives in one of them. The shape is deliberately not the tab pill — these
+		 * are filters that apply on top of the selected view, so they should not
 		 * read as a fourth view.
-		 * @param props.checked - whether subagent rows are hidden.
+		 * @param props.checked - whether the switch is on.
 		 * @param props.label - the switch's visible text, also its accessible name.
 		 * @param props.hint - tooltip spelling out what the switch does.
 		 * @param props.onToggle - flips the switch.
 		 */
-		function SubagentSwitch(props) {
+		function ToggleSwitch(props) {
 			return h(
 				'button',
 				{
@@ -1452,6 +1527,7 @@ window.__ModuleLoader__.load({
 			return h(
 				'tr',
 				{
+					'data-pinned': row.pinned ? 'true' : undefined,
 					'data-archived': archived ? 'true' : undefined,
 					onClick: click,
 					title: typeof summary.cwd === 'string' ? summary.cwd : rowTitle(summary, t('unnamed')),
@@ -1537,6 +1613,7 @@ window.__ModuleLoader__.load({
 			const [filter, setFilter] = useState(readFilter);
 			const [notice, setNotice] = useState(null);
 			const [hideSubagent, setHideSubagent] = useHideSubagent();
+			const [showCapsule, setShowCapsule] = useCapsuleVisible();
 			// The query is deliberately not persisted: a search is a momentary
 			// question, not a view you want restored tomorrow.
 			const [query, setQuery] = useState('');
@@ -1838,11 +1915,17 @@ window.__ModuleLoader__.load({
 						// A divider, not a gap: the switch filters on top of the view
 						// instead of being a fourth view, and the line says so.
 						h('span', { className: 'dshsh-tabDivider', 'aria-hidden': 'true' }),
-						h(SubagentSwitch, {
+						h(ToggleSwitch, {
 							checked: hideSubagent,
 							label: t('hideSubagent'),
 							hint: t('hideSubagentHint'),
 							onToggle: () => setHideSubagent(hideSubagent !== true),
+						}),
+						h(ToggleSwitch, {
+							checked: showCapsule,
+							label: t('showCapsule'),
+							hint: t('showCapsuleHint'),
+							onToggle: () => setShowCapsule(showCapsule !== true),
 						}),
 						// Right-aligned tail of the row: the search box when "all" is
 						// selected. It sits on the same line as the tabs so the header
@@ -2303,6 +2386,19 @@ window.__ModuleLoader__.load({
 			);
 		}
 
+		/**
+		 * Entry point registered into `shell.overlay`. The capsule is mounted only
+		 * while the "show capsule" switch is on: turning it off unmounts the
+		 * capsule outright, so no hover timer, resize listener or session
+		 * subscription stays alive for a surface nobody can see. Turning it back
+		 * on remounts it, and its saved spot is read again from storage.
+		 * @param props - standard slot props, forwarded to StatusCapsule.
+		 */
+		function CapsuleSlot(props) {
+			const [visible] = useCapsuleVisible();
+			return visible ? h(StatusCapsule, props) : null;
+		}
+
 		/* ---------------------------------------------------------------- */
 		/* Plugin body                                                      */
 		/* ---------------------------------------------------------------- */
@@ -2382,7 +2478,7 @@ window.__ModuleLoader__.load({
 						locale: NS,
 						inject: () => ({ t, ctx }),
 					},
-					StatusCapsule,
+					CapsuleSlot,
 				));
 			} catch (error) {
 				try {

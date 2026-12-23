@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-homepage",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Sidebar session homepage: every session on one page, grouped by run state, with the filter you picked remembered.",
   "license": "MIT",
@@ -9,6 +9,9 @@
     "url": "git+https://github.com/Liulitm/dsh-session-homepage.git"
   },
   "homepage": "https://github.com/Liulitm/dsh-session-homepage#readme",
+  "bugs": {
+    "url": "https://github.com/Liulitm/dsh-session-homepage/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -32,6 +35,10 @@
     "icon.svg",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
